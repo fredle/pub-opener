@@ -8,6 +8,11 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod export;
+mod fonts;
+mod pictures;
+mod pubdoc;
+mod textlayout;
 mod feedback;
 mod settings;
 mod shots;

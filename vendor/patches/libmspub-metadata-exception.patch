@@ -1,0 +1,20 @@
+--- a/libmspub-0.1.4/src/lib/MSPUBParser.cpp
++++ b/libmspub-0.1.4/src/lib/MSPUBParser.cpp
+@@ -182,7 +182,16 @@
+   if (!m_input->isStructured())
+     return false;
+   // No check: metadata are not important enough to fail if they can't be parsed
+-  parseMetaData();
++  // (pub-opener patch: nor if parsing them throws, which a short
++  // DocumentSummaryInformation stream does - see patches/README.md)
++  try
++  {
++    parseMetaData();
++  }
++  catch (...)
++  {
++    m_input->seek(0, librevenge::RVNG_SEEK_SET);
++  }
+   std::unique_ptr<librevenge::RVNGInputStream> quill(m_input->getSubStreamByName("Quill/QuillSub/CONTENTS"));
+   if (!quill)
+   {

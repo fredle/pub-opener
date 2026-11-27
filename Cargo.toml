@@ -5,13 +5,30 @@ edition = "2024"
 description = "Open Publisher (.pub) files without Publisher and save them as PDF or pictures."
 repository = "https://github.com/fredle/pub-opener"
 
+[workspace]
+members = [".", "mspub-sys"]
+
 [dependencies]
+base64 = "0.22.1"
+ed25519-dalek = "3.0.0"
+# Encodes JPG output; already in the build through svg2pdf.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# libmspub + librevenge, compiled from vendor/ by its build script.
+mspub-sys = { path = "mspub-sys" }
+# Pages to pixels. 0.45 to share one usvg with svg2pdf.
+resvg = { version = "0.45.1", default-features = false, features = ["text", "raster-images"] }
+rfd = "0.18.0"
+# Pages to vector PDF.
+svg2pdf = "0.13.0"
+pdf-writer = "0.12.1"
+ttf-parser = "0.25.1"
 eframe = { version = "0.36.2", default-features = false, features = ["glow", "default_fonts"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 velopack = "1.2"
 # Already in the build through velopack; used to send in-app feedback.
 ureq = "3"
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_GdiPlus", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell"] }
 
 [profile.release]
 opt-level = "s"
