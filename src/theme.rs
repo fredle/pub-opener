@@ -494,10 +494,14 @@ pub fn segmented(ui: &mut egui::Ui, id: egui::Id, labels: &[&str], selected: usi
     let n = labels.len().max(1) as f32;
     let inner = rect.shrink(3.0);
     let seg_w = inner.width() / n;
-    let slide = ui.ctx().animate_value_with_time(id, selected as f32, 0.15);
-    let knob = Rect::from_min_size(pos2(inner.left() + seg_w * slide, inner.top()), vec2(seg_w, inner.height()));
-    let knob_fill = if enabled { p.accent } else { p.muted };
-    ui.painter().rect_filled(knob, CONTROL_RADIUS - 2, knob_fill);
+    // A `selected` past the end shows no choice (e.g. a custom zoom).
+    let any = selected < labels.len();
+    let slide = ui.ctx().animate_value_with_time(id, selected.min(labels.len().saturating_sub(1)) as f32, 0.15);
+    if any {
+        let knob = Rect::from_min_size(pos2(inner.left() + seg_w * slide, inner.top()), vec2(seg_w, inner.height()));
+        let knob_fill = if enabled { p.accent } else { p.muted };
+        ui.painter().rect_filled(knob, CONTROL_RADIUS - 2, knob_fill);
+    }
     let mut chosen = None;
     for (i, label) in labels.iter().enumerate() {
         let cell = Rect::from_min_size(pos2(inner.left() + seg_w * i as f32, inner.top()), vec2(seg_w, inner.height()));
