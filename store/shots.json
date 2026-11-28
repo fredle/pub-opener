@@ -1,0 +1,7 @@
+{ "accent": "#B8205E",
+  "scenes": [
+    { "name": "1-ready", "title": "Open .pub files without Publisher", "body": "See every page of a Publisher file and save it as a PDF." },
+    { "name": "2-pictures", "title": "Save pages as pictures", "body": "PNG or JPG at the resolution you choose, one page or all of them." },
+    { "name": "3-batch", "title": "Convert a whole folder at once", "body": "Every .pub file in a folder and its subfolders becomes a PDF." },
+    { "name": "4-done", "title": "See which files worked", "body": "Each file says done, or why it could not be read." }
+  ] }

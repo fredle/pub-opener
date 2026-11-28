@@ -2,18 +2,25 @@
 //!
 //!   pub_opener.exe                 open the app
 //!   pub_opener.exe --auto-update   internal: background update check/download
+//!   pub_opener.exe <file.pub>      open a file (Explorer's "Open with")
 //!   pub_opener.exe --shots <dir>   write screenshots of made-up scenes, then exit
 //!                                 (add --theme dark for the dark look)
+//!   pub_opener.exe --register-shell | --unregister-shell   "Open with" entry
 
 #![windows_subsystem = "windows"]
 
 mod app;
+mod clipboard;
 mod export;
 mod fonts;
 mod pictures;
 mod pubdoc;
+mod renderer;
+mod scenes;
 mod textlayout;
 mod feedback;
+mod license;
+mod shell;
 mod settings;
 mod shots;
 mod theme;
@@ -30,6 +37,21 @@ fn main() {
     if args.first().map(String::as_str) == Some("--auto-update") {
         update::run_background_update();
         return;
+    }
+    // Manual (re)registration of "Open with"; the Velopack hooks normally do
+    // this.
+    match args.first().map(String::as_str) {
+        Some("--register-shell") => {
+            if let Err(e) = shell::register() {
+                eprintln!("{e}");
+            }
+            return;
+        }
+        Some("--unregister-shell") => {
+            shell::unregister();
+            return;
+        }
+        _ => {}
     }
     if !args.iter().any(|a| a == "--shots") {
         update::maybe_spawn_background_update();

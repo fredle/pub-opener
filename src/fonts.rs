@@ -151,10 +151,6 @@ impl Fonts {
         }
     }
 
-    pub fn db(&self) -> Arc<Database> {
-        self.db.clone()
-    }
-
     fn query(&self, family: &str, bold: bool, italic: bool) -> Option<fontdb::ID> {
         let families = [Family::Name(family)];
         let id = self.db.query(&Query {

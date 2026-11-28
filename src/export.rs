@@ -220,13 +220,29 @@ pub fn pdf_target(source: &Path, root: Option<&Path>, out_dir: Option<&Path>) ->
     }
 }
 
-/// Converts one file to PDF at `target`. Returns the page count.
+/// `path`, or `name (2).ext`, `name (3).ext`... if it is taken: a batch
+/// never overwrites a file that is already there.
+pub fn unique_path(path: &Path) -> PathBuf {
+    if !path.exists() {
+        return path.to_path_buf();
+    }
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    (2..10_000)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+/// Converts one file to PDF at `target` (or a free name beside it).
+/// Returns the page count.
 pub fn convert_file(source: &Path, target: &Path, fonts: &Fonts) -> Result<usize, String> {
     let doc = pubdoc::open(source, fonts).map_err(|e| e.to_string())?;
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(|e| describe_io(&e))?;
     }
-    save_pdf(&doc, target)?;
+    save_pdf(&doc, &unique_path(target))?;
     Ok(doc.pages.len())
 }
 
@@ -285,6 +301,32 @@ mod tests {
         assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
         let jpg = encode(4, 4, rgba, PictureFormat::Jpg).unwrap();
         assert!(jpg.starts_with(&[0xFF, 0xD8]));
+    }
+
+    #[test]
+    fn never_overwrites_in_a_batch() {
+        let dir = std::env::temp_dir().join(format!("pubopener-unique-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("flyer.pdf");
+        assert_eq!(unique_path(&target), target);
+        std::fs::write(&target, b"x").unwrap();
+        assert_eq!(unique_path(&target), dir.join("flyer (2).pdf"));
+        std::fs::write(dir.join("flyer (2).pdf"), b"x").unwrap();
+        assert_eq!(unique_path(&target), dir.join("flyer (3).pdf"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn converts_a_sample_file_to_pdf() {
+        let dir = std::env::temp_dir().join(format!("pubopener-convert-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/samples/Sample98.pub");
+        let pages = convert_file(&src, &dir.join("out/Sample98.pdf"), &Fonts::default()).unwrap();
+        assert_eq!(pages, 3);
+        let pdf = std::fs::read(dir.join("out/Sample98.pdf")).unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

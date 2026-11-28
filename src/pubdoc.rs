@@ -1127,7 +1127,7 @@ impl<'a> Walker<'a> {
             page.text.push_str(&text);
             page.text.push('\n');
         }
-        if laid.end.is_some() {
+        if laid.overflow {
             page.notes.overflowing_boxes += 1;
         }
         for fam in laid.substituted {

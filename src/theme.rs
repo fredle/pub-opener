@@ -80,6 +80,10 @@ pub struct Palette {
     pub warn_soft: Color32,
     pub error: Color32,
     pub error_soft: Color32,
+    /// Behind the pages in the viewer.
+    pub canvas: Color32,
+    /// Outline of a page on the canvas.
+    pub page_edge: Color32,
 }
 
 const fn hex(rgb: u32) -> Color32 {
@@ -93,10 +97,10 @@ const LIGHT: Palette = Palette {
     border: hex(0xE2E5EB),
     text: hex(0x1A1C22),
     muted: hex(0x5F6471),
-    accent: hex(0x2563EB),
-    accent_text: hex(0x1D4FC4),
+    accent: hex(0xB8205E),
+    accent_text: hex(0x9C1A50),
     on_accent: hex(0xFFFFFF),
-    accent_soft: hex(0xE8EFFD),
+    accent_soft: hex(0xFBE8F0),
     control: hex(0xFFFFFF),
     control_hover: hex(0xEFF1F5),
     track: hex(0xE9EBF0),
@@ -106,6 +110,8 @@ const LIGHT: Palette = Palette {
     warn_soft: hex(0xFBF0DC),
     error: hex(0xC0302E),
     error_soft: hex(0xFCEBEA),
+    canvas: hex(0xE9EBEF),
+    page_edge: hex(0xC9CDD5),
 };
 
 const DARK: Palette = Palette {
@@ -115,10 +121,10 @@ const DARK: Palette = Palette {
     border: hex(0x2C2F3A),
     text: hex(0xEAECF1),
     muted: hex(0x989DAB),
-    accent: hex(0x6E9BFF),
-    accent_text: hex(0x9DBBFF),
-    on_accent: hex(0x10131A),
-    accent_soft: hex(0x1F2B47),
+    accent: hex(0xF07AAA),
+    accent_text: hex(0xF7A6C8),
+    on_accent: hex(0x1C0A12),
+    accent_soft: hex(0x3A1828),
     control: hex(0x23262F),
     control_hover: hex(0x2C303B),
     track: hex(0x2E313C),
@@ -128,6 +134,8 @@ const DARK: Palette = Palette {
     warn_soft: hex(0x3A2E19),
     error: hex(0xFF8A85),
     error_soft: hex(0x3E2226),
+    canvas: hex(0x0C0D11),
+    page_edge: hex(0x3A3E4A),
 };
 
 pub fn palette(ctx: &egui::Context) -> Palette {
@@ -322,11 +330,19 @@ pub fn pill(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) -> egui::Re
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
     Close,
-    Play,
-    Stop,
-    Plus,
     Folder,
-    Retry,
+    ChevronLeft,
+    ChevronRight,
+    Plus,
+    Minus,
+    Check,
+    Warning,
+    Alert,
+    Page,
+    Picture,
+    Text,
+    Copy,
+    Clock,
 }
 
 pub fn paint_icon(painter: &egui::Painter, centre: Pos2, icon: Icon, color: Color32) {
@@ -338,17 +354,23 @@ pub fn paint_icon(painter: &egui::Painter, centre: Pos2, icon: Icon, color: Colo
             painter.line_segment([c + vec2(-d, -d), c + vec2(d, d)], stroke);
             painter.line_segment([c + vec2(d, -d), c + vec2(-d, d)], stroke);
         }
-        Icon::Play => {
-            let points = vec![c + vec2(-3.5, -5.5), c + vec2(5.5, 0.0), c + vec2(-3.5, 5.5)];
-            painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
-        }
-        Icon::Stop => {
-            painter.rect_filled(Rect::from_center_size(c, vec2(10.0, 10.0)), 2, color);
-        }
         Icon::Plus => {
             let d = 5.0;
             painter.line_segment([c + vec2(-d, 0.0), c + vec2(d, 0.0)], stroke);
             painter.line_segment([c + vec2(0.0, -d), c + vec2(0.0, d)], stroke);
+        }
+        Icon::Minus => {
+            let d = 5.0;
+            painter.line_segment([c + vec2(-d, 0.0), c + vec2(d, 0.0)], stroke);
+        }
+        Icon::ChevronLeft | Icon::ChevronRight => {
+            let s = if icon == Icon::ChevronLeft { 1.0 } else { -1.0 };
+            let points = vec![c + vec2(2.5 * s, -5.0), c + vec2(-2.5 * s, 0.0), c + vec2(2.5 * s, 5.0)];
+            painter.add(Shape::line(points, Stroke::new(1.8, color)));
+        }
+        Icon::Check => {
+            let points = vec![c + vec2(-4.5, 0.5), c + vec2(-1.5, 3.5), c + vec2(4.5, -3.5)];
+            painter.add(Shape::line(points, Stroke::new(1.8, color)));
         }
         Icon::Folder => {
             let body = Rect::from_center_size(c + vec2(0.0, 1.0), vec2(14.0, 10.0));
@@ -361,26 +383,75 @@ pub fn paint_icon(painter: &egui::Painter, centre: Pos2, icon: Icon, color: Colo
             ];
             painter.add(Shape::line(tab.to_vec(), stroke));
         }
-        Icon::Retry => {
-            // Three quarters of a circle with an arrow head at its end.
-            let r = 5.5;
-            let points: Vec<Pos2> = (0..=18)
-                .map(|i| {
-                    let a = -0.4 + i as f32 / 18.0 * std::f32::consts::PI * 1.6;
-                    c + vec2(a.cos() * r, a.sin() * r)
-                })
-                .collect();
-            let end = c + vec2((-0.4f32).cos() * r, (-0.4f32).sin() * r);
-            painter.add(Shape::line(points, stroke));
-            painter.line_segment([end, end + vec2(-0.5, -4.0)], stroke);
-            painter.line_segment([end, end + vec2(-4.0, 0.5)], stroke);
+        Icon::Warning => {
+            let points = vec![c + vec2(0.0, -6.0), c + vec2(6.5, 5.0), c + vec2(-6.5, 5.0)];
+            painter.add(Shape::closed_line(points, Stroke::new(1.4, color)));
+            painter.line_segment([c + vec2(0.0, -2.0), c + vec2(0.0, 1.5)], Stroke::new(1.5, color));
+            painter.circle_filled(c + vec2(0.0, 3.4), 0.9, color);
+        }
+        Icon::Alert => {
+            painter.circle_stroke(c, 6.0, Stroke::new(1.4, color));
+            painter.line_segment([c + vec2(0.0, -3.2), c + vec2(0.0, 0.8)], Stroke::new(1.5, color));
+            painter.circle_filled(c + vec2(0.0, 3.0), 0.9, color);
+        }
+        Icon::Clock => {
+            painter.circle_stroke(c, 6.0, Stroke::new(1.4, color));
+            painter.add(Shape::line(vec![c + vec2(0.0, -3.5), c, c + vec2(2.5, 1.5)], Stroke::new(1.4, color)));
+        }
+        Icon::Page | Icon::Text => {
+            // A sheet with a folded corner; with lines for text.
+            let r = Rect::from_center_size(c, vec2(11.0, 14.0));
+            let fold = 3.5;
+            let outline = vec![
+                r.left_top(),
+                r.right_top() - vec2(fold, 0.0),
+                r.right_top() + vec2(0.0, fold),
+                r.right_bottom(),
+                r.left_bottom(),
+            ];
+            painter.add(Shape::closed_line(outline, Stroke::new(1.4, color)));
+            painter.add(Shape::line(
+                vec![r.right_top() - vec2(fold, 0.0), r.right_top() + vec2(-fold, fold), r.right_top() + vec2(0.0, fold)],
+                Stroke::new(1.2, color),
+            ));
+            if icon == Icon::Text {
+                for i in 0..3 {
+                    let y = r.top() + 6.0 + i as f32 * 2.6;
+                    painter.line_segment([pos2(r.left() + 2.5, y), pos2(r.right() - 2.5, y)], Stroke::new(1.1, color));
+                }
+            }
+        }
+        Icon::Picture => {
+            let r = Rect::from_center_size(c, vec2(14.0, 11.0));
+            painter.rect_stroke(r, 2, Stroke::new(1.4, color), StrokeKind::Middle);
+            let hills = vec![
+                r.left_bottom() + vec2(1.5, -1.5),
+                r.left_bottom() + vec2(5.0, -5.5),
+                r.left_bottom() + vec2(8.0, -3.0),
+                r.left_bottom() + vec2(10.0, -5.0),
+                r.right_bottom() + vec2(-1.5, -1.5),
+            ];
+            painter.add(Shape::line(hills, Stroke::new(1.3, color)));
+            painter.circle_filled(r.left_top() + vec2(4.0, 3.5), 1.4, color);
+        }
+        Icon::Copy => {
+            let back = Rect::from_min_size(c + vec2(-5.5, -6.0), vec2(8.5, 10.0));
+            let front = back.translate(vec2(3.0, 2.5));
+            painter.rect_stroke(back, 1.5, Stroke::new(1.3, color), StrokeKind::Middle);
+            painter.rect_filled(front.expand(0.8), 1.5, Color32::TRANSPARENT);
+            painter.rect_stroke(front, 1.5, Stroke::new(1.3, color), StrokeKind::Middle);
         }
     }
 }
 
 /// A round, borderless icon button with a soft hover disc.
 pub fn icon_button(ui: &mut egui::Ui, icon: Icon, p: Palette) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+    let enabled = ui.is_enabled();
+    let (rect, response) = ui.allocate_exact_size(vec2(28.0, 28.0), if enabled { Sense::click() } else { Sense::hover() });
+    if !enabled {
+        paint_icon(ui.painter(), rect.center(), icon, p.muted.gamma_multiply(0.5));
+        return response;
+    }
     let hot = ui
         .ctx()
         .animate_bool_with_time(response.id, response.hovered(), 0.12);
@@ -457,6 +528,211 @@ pub fn checkbox(ui: &mut egui::Ui, checked: &mut bool, text: impl Into<egui::Wid
         ui.checkbox(checked, text)
     })
     .inner
+}
+
+/// A secondary button with an icon before its text.
+pub fn icon_text_button(ui: &mut egui::Ui, icon: Icon, text: &str, p: Palette) -> egui::Response {
+    let font = body();
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, p.text);
+    let size = vec2(galley.size().x + 12.0 + 16.0 + 8.0 + 12.0, CONTROL_HEIGHT);
+    let enabled = ui.is_enabled();
+    let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+    let hovered = enabled && response.hovered();
+    let fill = if hovered { p.control_hover } else { p.control };
+    let painter = ui.painter();
+    painter.rect(rect, CONTROL_RADIUS, fill, Stroke::new(1.0, if hovered { p.accent } else { p.border }), StrokeKind::Inside);
+    let fg = if enabled { p.text } else { p.muted };
+    paint_icon(painter, pos2(rect.left() + 12.0 + 8.0, rect.center().y), icon, fg);
+    painter.galley(pos2(rect.left() + 12.0 + 16.0 + 8.0, rect.center().y - galley.size().y / 2.0), galley, fg);
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
+}
+
+/// A plain text link in the accent colour.
+pub fn link(ui: &mut egui::Ui, text: &str, p: Palette) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), small(), p.accent_text);
+    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::click());
+    let hovered = response.hovered();
+    ui.painter().galley(rect.min, galley, p.accent_text);
+    if hovered {
+        let y = rect.bottom() - 1.0;
+        ui.painter().line_segment([pos2(rect.left(), y), pos2(rect.right(), y)], Stroke::new(1.0, p.accent_text));
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// How a status looks: icon, text colour, fill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Waiting,
+    Working,
+    Done,
+    Failed,
+    Warning,
+}
+
+pub fn status_look(p: Palette, status: Status) -> (Icon, Color32, Color32) {
+    match status {
+        Status::Waiting => (Icon::Clock, p.muted, p.track),
+        Status::Working => (Icon::Clock, p.accent_text, p.accent_soft),
+        Status::Done => (Icon::Check, p.success, p.success_soft),
+        Status::Failed => (Icon::Alert, p.error, p.error_soft),
+        Status::Warning => (Icon::Warning, p.warn, p.warn_soft),
+    }
+}
+
+/// A status pill with its icon, laid out like a widget.
+pub fn status_pill(ui: &mut egui::Ui, status: Status, text: &str, p: Palette) -> egui::Response {
+    let (icon, fg, bg) = status_look(p, status);
+    let max = ui.available_width().max(60.0);
+    let galley = truncated(ui.painter(), text, FontId::new(12.0, semibold()), fg, max - 34.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 34.0, 24.0), Sense::hover());
+    ui.painter().rect_filled(rect, 12, bg);
+    paint_icon(ui.painter(), pos2(rect.left() + 14.0, rect.center().y), icon, fg);
+    ui.painter().galley(pos2(rect.left() + 24.0, rect.center().y - galley.size().y / 2.0), galley, fg);
+    response
+}
+
+/// A small toggle button for a preset value (selected one is tinted).
+pub fn chip(ui: &mut egui::Ui, text: &str, selected: bool, p: Palette) -> egui::Response {
+    let fg = if selected { p.accent_text } else { p.text };
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), body(), fg);
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 24.0, CONTROL_HEIGHT), Sense::click());
+    let hovered = response.hovered();
+    let (fill, edge) = if selected {
+        (p.accent_soft, p.accent)
+    } else if hovered {
+        (p.control_hover, p.accent)
+    } else {
+        (p.control, p.border)
+    };
+    ui.painter().rect(rect, CONTROL_RADIUS, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, fg);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A file in a list: page icon, name (and a reason under it when it
+/// failed), status pill on the right.
+pub fn file_row(ui: &mut egui::Ui, name: &str, reason: Option<&str>, status: Status, status_text: &str, p: Palette) {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, CONTROL_RADIUS, p.hover);
+    }
+    let painter = ui.painter();
+    paint_icon(painter, pos2(rect.left() + 14.0, rect.center().y), Icon::Page, p.muted);
+    let pill_w = 180.0;
+    let room = rect.width() - 40.0 - pill_w;
+    let galley = truncated(painter, name, body(), p.text, room);
+    match reason {
+        Some(why) => {
+            let why = truncated(painter, why, small(), p.error, room);
+            let top = rect.center().y - (galley.size().y + why.size().y) / 2.0;
+            let gh = galley.size().y;
+            painter.galley(pos2(rect.left() + 32.0, top), galley, p.text);
+            painter.galley(pos2(rect.left() + 32.0, top + gh), why, p.error);
+        }
+        None => {
+            painter.galley(pos2(rect.left() + 32.0, rect.center().y - galley.size().y / 2.0), galley, p.text);
+        }
+    }
+    let (icon, fg, bg) = status_look(p, status);
+    let text = truncated(painter, status_text, FontId::new(12.0, semibold()), fg, pill_w - 40.0);
+    let pill = Rect::from_min_size(pos2(rect.right() - 8.0 - text.size().x - 34.0, rect.center().y - 12.0), vec2(text.size().x + 34.0, 24.0));
+    painter.rect_filled(pill, 12, bg);
+    paint_icon(painter, pos2(pill.left() + 14.0, pill.center().y), icon, fg);
+    painter.galley(pos2(pill.left() + 24.0, pill.center().y - text.size().y / 2.0), text, fg);
+}
+
+/// A page on the viewer canvas: white sheet with a thin edge. The picture
+/// goes inside.
+pub fn page_sheet(painter: &egui::Painter, rect: Rect, p: Palette) {
+    painter.rect_filled(rect, 0, Color32::WHITE);
+    painter.rect_stroke(rect, 0, Stroke::new(1.0, p.page_edge), StrokeKind::Outside);
+}
+
+/// A thumbnail's frame; the current page gets an accent ring.
+pub fn thumb_frame(painter: &egui::Painter, rect: Rect, current: bool, hovered: bool, p: Palette) {
+    let stroke = if current {
+        Stroke::new(2.5, p.accent)
+    } else if hovered {
+        Stroke::new(1.5, p.muted)
+    } else {
+        Stroke::new(1.0, p.page_edge)
+    };
+    painter.rect_stroke(rect, 2, stroke, StrokeKind::Outside);
+}
+
+/// Thickness of the rules between the bars, the side panel and the canvas.
+pub const RULE: f32 = 1.0;
+
+pub fn rule_below(painter: &egui::Painter, rect: Rect, p: Palette) {
+    painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(RULE, p.border));
+}
+
+pub fn rule_above(painter: &egui::Painter, rect: Rect, p: Palette) {
+    painter.line_segment([rect.left_top(), rect.right_top()], Stroke::new(RULE, p.border));
+}
+
+pub fn rule_right(painter: &egui::Painter, rect: Rect, p: Palette) {
+    painter.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(RULE, p.border));
+}
+
+/// Width of the thumbnail column.
+pub const THUMB_PANEL: f32 = 168.0;
+/// Width of a thumbnail picture.
+pub const THUMB_WIDTH: f32 = 112.0;
+/// Margin around a page on the canvas.
+pub const CANVAS_MARGIN: f32 = 24.0;
+
+/// The empty-state motif: a Publisher page (two columns, a picture, a
+/// headline) turning into a PDF.
+pub fn paint_motif(painter: &egui::Painter, centre: Pos2, p: Palette) {
+    let sheet = Rect::from_center_size(centre + vec2(-26.0, 0.0), vec2(76.0, 98.0));
+    let fold = 16.0;
+    let outline = vec![
+        sheet.left_top(),
+        sheet.right_top() - vec2(fold, 0.0),
+        sheet.right_top() + vec2(0.0, fold),
+        sheet.right_bottom(),
+        sheet.left_bottom(),
+    ];
+    painter.add(Shape::convex_polygon(outline.clone(), p.surface, Stroke::NONE));
+    painter.add(Shape::closed_line(outline, Stroke::new(2.0, p.muted)));
+    painter.add(Shape::line(
+        vec![sheet.right_top() - vec2(fold, 0.0), sheet.right_top() + vec2(-fold, fold), sheet.right_top() + vec2(0.0, fold)],
+        Stroke::new(2.0, p.muted),
+    ));
+    // Headline, picture and two columns of text.
+    let l = sheet.left() + 10.0;
+    painter.rect_filled(Rect::from_min_size(pos2(l, sheet.top() + 12.0), vec2(38.0, 7.0)), 2, p.accent);
+    painter.rect_filled(Rect::from_min_size(pos2(l, sheet.top() + 26.0), vec2(24.0, 20.0)), 2, p.accent_soft);
+    painter.rect_stroke(Rect::from_min_size(pos2(l, sheet.top() + 26.0), vec2(24.0, 20.0)), 2, Stroke::new(1.5, p.accent), StrokeKind::Inside);
+    for i in 0..3 {
+        let y = sheet.top() + 28.0 + i as f32 * 7.0;
+        painter.line_segment([pos2(l + 30.0, y), pos2(sheet.right() - 10.0, y)], Stroke::new(2.0, p.track));
+    }
+    for i in 0..5 {
+        let y = sheet.top() + 56.0 + i as f32 * 7.0;
+        painter.line_segment([pos2(l, y), pos2(l + 24.0, y)], Stroke::new(2.0, p.track));
+        painter.line_segment([pos2(l + 30.0, y), pos2(sheet.right() - 10.0, y)], Stroke::new(2.0, p.track));
+    }
+    // The arrow and the PDF sheet it becomes.
+    let arrow_y = centre.y + 8.0;
+    let ax = sheet.right() + 8.0;
+    painter.line_segment([pos2(ax, arrow_y), pos2(ax + 22.0, arrow_y)], Stroke::new(2.2, p.accent));
+    painter.add(Shape::line(
+        vec![pos2(ax + 16.0, arrow_y - 6.0), pos2(ax + 22.0, arrow_y), pos2(ax + 16.0, arrow_y + 6.0)],
+        Stroke::new(2.2, p.accent),
+    ));
+    let pdf = Rect::from_center_size(pos2(ax + 52.0, arrow_y), vec2(38.0, 48.0));
+    painter.rect_filled(pdf, 4, p.accent);
+    for i in 0..3 {
+        let y = pdf.top() + 14.0 + i as f32 * 8.0;
+        painter.line_segment([pos2(pdf.left() + 8.0, y), pos2(pdf.right() - 8.0, y)], Stroke::new(2.0, p.on_accent));
+    }
 }
 
 /// WCAG 2 contrast ratio between two colours (1 to 21).

@@ -14,8 +14,8 @@ Add-Type -AssemblyName System.Drawing
 
 # The tile's gradient, top-left to bottom-right: the app's accent, lighter to
 # deeper. Keep them close in hue; the mark on top is white.
-$TileTop    = [System.Drawing.Color]::FromArgb(255, 74, 134, 255)
-$TileBottom = [System.Drawing.Color]::FromArgb(255, 29, 79, 196)
+$TileTop    = [System.Drawing.Color]::FromArgb(255, 214, 58, 120)
+$TileBottom = [System.Drawing.Color]::FromArgb(255, 150, 24, 78)
 
 function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {
     $p = [System.Drawing.Drawing2D.GraphicsPath]::new()
@@ -33,13 +33,29 @@ function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$
 # no thin lines, no more than three elements.
 #   $g      the Graphics to draw on (anti-aliased)
 #   $left, $top, $size   the square the mark must stay inside
-# Replace the placeholder below (a plain ring) with the app's own mark.
+# The mark: a white page with a folded corner, laid out like a publication -
+# a wide picture and a line of text cut out of it in the tile's colour.
 function Draw-Mark($g, [single]$left, [single]$top, [single]$size) {
-    $white = [System.Drawing.Color]::White
-    $pen = [System.Drawing.Pen]::new($white, [single]($size * 0.14))
-    $inset = $size * 0.12
-    $g.DrawEllipse($pen, $left + $inset, $top + $inset, $size - 2 * $inset, $size - 2 * $inset)
-    $pen.Dispose()
+    $white = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::White)
+    $ink = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, 176, 34, 94))
+    $w = $size * 0.78
+    $h = $size
+    $x = $left + ($size - $w) / 2
+    $y = $top
+    $fold = $w * 0.30
+    $page = [System.Drawing.Drawing2D.GraphicsPath]::new()
+    $page.AddPolygon([System.Drawing.PointF[]]@(
+        [System.Drawing.PointF]::new($x, $y),
+        [System.Drawing.PointF]::new($x + $w - $fold, $y),
+        [System.Drawing.PointF]::new($x + $w, $y + $fold),
+        [System.Drawing.PointF]::new($x + $w, $y + $h),
+        [System.Drawing.PointF]::new($x, $y + $h)))
+    $g.FillPath($white, $page)
+    $pad = $w * 0.17
+    # A wide picture, and a line of text under it.
+    $g.FillRectangle($ink, $x + $pad, $y + $h * 0.34, $w - 2 * $pad, $h * 0.28)
+    $g.FillRectangle($ink, $x + $pad, $y + $h * 0.71, ($w - 2 * $pad) * 0.64, $h * 0.10)
+    $page.Dispose(); $white.Dispose(); $ink.Dispose()
 }
 
 # ------------------------------------------------------- Factory plumbing
