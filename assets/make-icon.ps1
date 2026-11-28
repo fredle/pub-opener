@@ -12,10 +12,10 @@
 
 Add-Type -AssemblyName System.Drawing
 
-# The tile's gradient, top-left to bottom-right: the app's accent, lighter to
-# deeper. Keep them close in hue; the mark on top is white.
-$TileTop    = [System.Drawing.Color]::FromArgb(255, 214, 58, 120)
-$TileBottom = [System.Drawing.Color]::FromArgb(255, 150, 24, 78)
+# The tile, top-left to bottom-right: the app's accent, kept within a shade
+# so it reads as flat. The mark on top carries the tones.
+$TileTop    = [System.Drawing.Color]::FromArgb(255, 202, 46, 108)
+$TileBottom = [System.Drawing.Color]::FromArgb(255, 188, 36, 98)
 
 function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {
     $p = [System.Drawing.Drawing2D.GraphicsPath]::new()
@@ -28,34 +28,37 @@ function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$
     $p
 }
 
-# Draws the mark: one simple white shape that says what the app does, made of
-# a few thick filled forms so it survives at 16 px. No letters, no initials,
-# no thin lines, no more than three elements.
-#   $g      the Graphics to draw on (anti-aliased)
-#   $left, $top, $size   the square the mark must stay inside
-# The mark: a white page with a folded corner, laid out like a publication -
-# a wide picture and a line of text cut out of it in the tile's colour.
 function Draw-Mark($g, [single]$left, [single]$top, [single]$size) {
-    $white = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::White)
-    $ink = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, 176, 34, 94))
-    $w = $size * 0.78
-    $h = $size
-    $x = $left + ($size - $w) / 2
-    $y = $top
-    $fold = $w * 0.30
-    $page = [System.Drawing.Drawing2D.GraphicsPath]::new()
-    $page.AddPolygon([System.Drawing.PointF[]]@(
-        [System.Drawing.PointF]::new($x, $y),
-        [System.Drawing.PointF]::new($x + $w - $fold, $y),
-        [System.Drawing.PointF]::new($x + $w, $y + $fold),
-        [System.Drawing.PointF]::new($x + $w, $y + $h),
-        [System.Drawing.PointF]::new($x, $y + $h)))
-    $g.FillPath($white, $page)
-    $pad = $w * 0.17
-    # A wide picture, and a line of text under it.
-    $g.FillRectangle($ink, $x + $pad, $y + $h * 0.34, $w - 2 * $pad, $h * 0.28)
-    $g.FillRectangle($ink, $x + $pad, $y + $h * 0.71, ($w - 2 * $pad) * 0.64, $h * 0.10)
-    $page.Dispose(); $white.Dispose(); $ink.Dispose()
+    # A laid-out publication page (headline band, picture, text) with an amber
+    # "convert" badge: the page is what you have, the arrow is what the app does.
+    function P([single]$u, [single]$v) { [System.Drawing.PointF]::new($left + $u * $size, $top + $v * $size) }
+    function B([int]$r, [int]$gr, [int]$b) { [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, $r, $gr, $b)) }
+    function FillR($brush, [single]$u, [single]$v, [single]$w, [single]$h) { $g.FillRectangle($brush, $left + $u * $size, $top + $v * $size, $w * $size, $h * $size) }
+    function C($brush, [single]$u, [single]$v, [single]$r) { $g.FillEllipse($brush, $left + ($u - $r) * $size, $top + ($v - $r) * $size, 2 * $r * $size, 2 * $r * $size) }
+    $white = B 255 255 255
+    $deep = B 122 16 60      # headline band and arrow
+    $mid = B 214 82 136      # picture
+    $soft = B 240 178 202    # text lines
+    $fold = B 246 206 221    # the turned corner
+    $amber = B 255 190 46
+    $tile = B 195 41 103     # same as the tile, for the gap round the badge
+
+    # Page with a turned corner.
+    $g.FillPolygon($white, [System.Drawing.PointF[]]@((P 0.04 0.0), (P 0.56 0.0), (P 0.76 0.20), (P 0.76 1.0), (P 0.04 1.0)))
+    $g.FillPolygon($fold, [System.Drawing.PointF[]]@((P 0.56 0.0), (P 0.76 0.20), (P 0.56 0.20)))
+    # Headline band, picture, text beside and under it.
+    FillR $deep 0.13 0.12 0.36 0.11
+    FillR $mid 0.13 0.31 0.26 0.26
+    FillR $soft 0.45 0.31 0.22 0.07
+    FillR $soft 0.45 0.43 0.22 0.07
+    FillR $soft 0.13 0.65 0.30 0.07
+    FillR $soft 0.13 0.78 0.22 0.07
+    # Convert badge, bottom right, with a gap of tile colour round it.
+    C $tile 0.74 0.74 0.31
+    C $amber 0.74 0.74 0.26
+    FillR $deep 0.60 0.70 0.17 0.08
+    $g.FillPolygon($deep, [System.Drawing.PointF[]]@((P 0.75 0.60), (P 0.90 0.74), (P 0.75 0.88)))
+    foreach ($b in $white, $deep, $mid, $soft, $fold, $amber, $tile) { $b.Dispose() }
 }
 
 # ------------------------------------------------------- Factory plumbing
