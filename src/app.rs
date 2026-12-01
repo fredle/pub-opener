@@ -226,7 +226,12 @@ impl App {
     fn new(args: &[String], ctx: &egui::Context) -> Self {
         theme::apply(ctx);
         let settings = crate::settings::load();
-        let lang = settings.language.unwrap_or_else(Lang::system);
+        // Screenshot mode can pick a language with `--lang xx`.
+        let lang_arg = args.iter().position(|a| a == "--lang").and_then(|i| args.get(i + 1));
+        let lang = match (args.iter().any(|a| a == "--shots"), lang_arg) {
+            (true, Some(code)) => Lang::from_locale(code),
+            _ => settings.language.unwrap_or_else(Lang::system),
+        };
         theme::install_fonts(ctx, &[lang, Lang::system()]);
         // For checking both looks without changing Windows' setting.
         if let Some(theme) = crate::shots::theme_from_args(args) {
@@ -1199,7 +1204,8 @@ impl App {
                             .color(p.muted),
                     )
                     .truncate(),
-                );
+                )
+                .on_hover_text(t.redraw_note);
             });
         });
         if let Some(w) = fit_width {
