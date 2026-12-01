@@ -31,7 +31,7 @@ pub fn pixel_size(page: &Page, dpi: f32) -> (u32, u32) {
 pub fn render(page: &Page, dpi: f32) -> Result<(u32, u32, Vec<u8>), String> {
     let tree = tree(page)?;
     let (w, h) = pixel_size(page, dpi);
-    let mut pixmap = tiny_skia::Pixmap::new(w, h).ok_or("The page is too large to draw at this size.")?;
+    let mut pixmap = tiny_skia::Pixmap::new(w, h).ok_or(crate::i18n::err::TOO_LARGE)?;
     pixmap.fill(tiny_skia::Color::WHITE);
     let sx = w as f32 / tree.size().width();
     let sy = h as f32 / tree.size().height();
@@ -116,9 +116,9 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 pub fn describe_io(e: &std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::PermissionDenied => {
-            "Windows would not let the app write there. The file may be open in another program.".into()
+            crate::i18n::err::DENIED.into()
         }
-        std::io::ErrorKind::NotFound => "The folder no longer exists.".into(),
+        std::io::ErrorKind::NotFound => crate::i18n::err::FOLDER_GONE.into(),
         _ => e.to_string(),
     }
 }
@@ -238,7 +238,7 @@ pub fn unique_path(path: &Path) -> PathBuf {
 /// Converts one file to PDF at `target` (or a free name beside it).
 /// Returns the page count.
 pub fn convert_file(source: &Path, target: &Path, fonts: &Fonts) -> Result<usize, String> {
-    let doc = pubdoc::open(source, fonts).map_err(|e| e.to_string())?;
+    let doc = pubdoc::open(source, fonts).map_err(|e| e.tag())?;
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(|e| describe_io(&e))?;
     }

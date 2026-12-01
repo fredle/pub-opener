@@ -19,7 +19,7 @@ pub fn copy_text(text: &str) -> Result<(), String> {
             let ptr = GlobalLock(mem) as *mut u16;
             if ptr.is_null() {
                 let _ = GlobalFree(Some(mem));
-                return Err("The clipboard is busy.".to_owned());
+                return Err(crate::i18n::err::CLIPBOARD_BUSY.to_owned());
             }
             std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
             let _ = GlobalUnlock(mem);

@@ -93,6 +93,19 @@ pub enum OpenError {
     Empty,
 }
 
+impl OpenError {
+    /// The error as a tag the window turns into words in the current language.
+    pub fn tag(&self) -> String {
+        use crate::i18n::err;
+        match self {
+            OpenError::Unreadable(e) => format!("{}{e}", err::UNREADABLE),
+            OpenError::NotPublisher => err::NOT_PUBLISHER.to_owned(),
+            OpenError::Damaged => err::DAMAGED.to_owned(),
+            OpenError::Empty => err::EMPTY.to_owned(),
+        }
+    }
+}
+
 impl std::fmt::Display for OpenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

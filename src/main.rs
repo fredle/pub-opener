@@ -13,6 +13,7 @@ mod app;
 mod clipboard;
 mod export;
 mod fonts;
+mod i18n;
 mod pictures;
 mod pubdoc;
 mod renderer;

@@ -12,6 +12,7 @@ use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Vec2, pos2, vec2}
 
 use crate::export::{self, PictureFormat};
 use crate::fonts::Fonts;
+use crate::i18n::{Lang, Strings, fill};
 use crate::license;
 use crate::pubdoc::{self, Document, OpenError};
 use crate::renderer::{self, Job, Renderer};
@@ -43,8 +44,9 @@ fn window_icon() -> egui::IconData {
 }
 
 pub fn run(args: Vec<String>) -> eframe::Result<()> {
+    let title = crate::settings::load().language.unwrap_or_else(Lang::system).strings().window_title;
     let viewport = egui::ViewportBuilder::default()
-        .with_title("PUB Opener - Publisher Files to PDF")
+        .with_title(title)
         .with_inner_size([WIDTH, HEIGHT])
         .with_min_inner_size([MIN_WIDTH, MIN_HEIGHT])
         .with_drag_and_drop(true)
@@ -54,7 +56,7 @@ pub fn run(args: Vec<String>) -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "PUB Opener - Publisher Files to PDF",
+        title,
         options,
         Box::new(move |cc| Ok(Box::new(App::new(&args, &cc.egui_ctx)))),
     )
@@ -148,7 +150,8 @@ enum Screen {
 
 /// Something being saved in the background.
 struct Saving {
-    what: String,
+    /// How many pictures are being saved (0 when it is one file).
+    pictures: usize,
     done: Arc<AtomicUsize>,
     total: usize,
     rx: Receiver<Result<PathBuf, String>>,
@@ -178,6 +181,8 @@ pub struct App {
     generation: u64,
     licensed: bool,
     key_entry: String,
+    lang: Lang,
+    t: &'static Strings,
 }
 
 /// File name for display.
@@ -186,8 +191,8 @@ fn file_name(path: &Path) -> String {
 }
 
 /// "4 pages", "1 page".
-fn pages_text(n: usize) -> String {
-    if n == 1 { "1 page".into() } else { format!("{n} pages") }
+fn pages_text(n: usize, t: &Strings) -> String {
+    if n == 1 { t.page_one.into() } else { fill(t.pages_n, &[("n", &n.to_string())]) }
 }
 
 /// "A4", "Letter" or "8.5 × 11 in".
@@ -220,19 +225,24 @@ fn open_folder(path: &Path) {
 impl App {
     fn new(args: &[String], ctx: &egui::Context) -> Self {
         theme::apply(ctx);
-        theme::install_fonts(ctx);
+        let settings = crate::settings::load();
+        let lang = settings.language.unwrap_or_else(Lang::system);
+        theme::install_fonts(ctx, &[lang, Lang::system()]);
         // For checking both looks without changing Windows' setting.
         if let Some(theme) = crate::shots::theme_from_args(args) {
             ctx.set_theme(theme);
         }
         let shots = Shots::from_args(args);
-        let settings = crate::settings::load();
         let licensed = license::verify(&settings.license_key).is_some();
         let mut app = Self {
             settings,
             version: crate::update::current_version(),
             shots,
-            feedback: Default::default(),
+            feedback: {
+                let mut f = crate::feedback::Feedback::default();
+                f.set_texts(lang.feedback_texts());
+                f
+            },
             fonts: Fonts::default(),
             renderer: Renderer::new(ctx),
             screen: Screen::Home,
@@ -242,6 +252,8 @@ impl App {
             generation: 0,
             licensed,
             key_entry: String::new(),
+            lang,
+            t: lang.strings(),
         };
         if app.shots.is_some() {
             // Screenshots show the app as a new user first sees it.
@@ -261,6 +273,16 @@ impl App {
         if self.shots.is_none() {
             crate::settings::save(&self.settings);
         }
+    }
+
+    fn set_language(&mut self, lang: Lang, ctx: &egui::Context) {
+        self.feedback.set_texts(lang.feedback_texts());
+        self.lang = lang;
+        self.t = lang.strings();
+        theme::install_fonts(ctx, &[lang, Lang::system()]);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.t.window_title.to_owned()));
+        self.settings.language = Some(lang);
+        self.save();
     }
 
     // ------------------------------------------------------------ opening
@@ -366,8 +388,8 @@ impl App {
 
     fn pick_file(&mut self, ctx: &egui::Context) {
         if let Some(path) = rfd::FileDialog::new()
-            .set_title("Open a Publisher file")
-            .add_filter("Publisher files", &["pub"])
+            .set_title(self.t.open_file)
+            .add_filter(self.t.filter_publisher, &["pub"])
             .pick_file()
         {
             self.open(path, ctx);
@@ -375,7 +397,7 @@ impl App {
     }
 
     fn pick_folder(&mut self, ctx: &egui::Context) {
-        if let Some(dir) = rfd::FileDialog::new().set_title("Convert every Publisher file in a folder").pick_folder() {
+        if let Some(dir) = rfd::FileDialog::new().set_title(self.t.folder_title).pick_folder() {
             self.take_paths(vec![dir], ctx);
         }
     }
@@ -390,7 +412,7 @@ impl App {
                     Err(e) => {
                         self.screen = Screen::Failed {
                             name: name.clone(),
-                            error: e.to_string(),
+                            error: e.tag(),
                         }
                     }
                 }
@@ -415,10 +437,14 @@ impl App {
         }
         if let Some(saving) = &self.saving {
             if let Ok(result) = saving.rx.try_recv() {
-                let what = saving.what.clone();
+                let pictures = saving.pictures;
                 self.notice = Some(match result {
                     Ok(path) => Notice::Saved {
-                        text: format!("Saved {}", if what.is_empty() { file_name(&path) } else { what }),
+                        text: if pictures == 0 {
+                            fill(self.t.saved_file, &[("name", &file_name(&path))])
+                        } else {
+                            fill(self.t.saved_pictures, &[("n", &pictures.to_string())])
+                        },
                         path,
                     },
                     Err(e) => Notice::Failed(e),
@@ -465,7 +491,7 @@ impl App {
         }
         let stem = v.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Publication".into());
         let mut dialog = rfd::FileDialog::new()
-            .set_title("Save as PDF")
+            .set_title(self.t.save_as_pdf)
             .add_filter("PDF", &["pdf"])
             .set_file_name(format!("{stem}.pdf"));
         if let Some(dir) = v.path.parent() {
@@ -483,7 +509,7 @@ impl App {
         });
         self.notice = None;
         self.saving = Some(Saving {
-            what: String::new(),
+            pictures: 0,
             done: Arc::new(AtomicUsize::new(0)),
             total,
             rx,
@@ -492,7 +518,7 @@ impl App {
 
     fn save_pictures(&mut self, all_pages: bool, ctx: &egui::Context) {
         let Screen::Viewer(v) = &self.screen else { return };
-        let mut dialog = rfd::FileDialog::new().set_title("Choose a folder for the pictures");
+        let mut dialog = rfd::FileDialog::new().set_title(self.t.pictures_folder_title);
         if let Some(dir) = v.path.parent() {
             dialog = dialog.set_directory(dir);
         }
@@ -528,7 +554,7 @@ impl App {
         });
         self.notice = None;
         self.saving = Some(Saving {
-            what: if total == 1 { String::new() } else { format!("{total} pictures") },
+            pictures: if total == 1 { 0 } else { total },
             done,
             total,
             rx,
@@ -539,8 +565,8 @@ impl App {
         let Screen::Viewer(v) = &self.screen else { return };
         let stem = v.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Publication".into());
         let mut dialog = rfd::FileDialog::new()
-            .set_title("Save the text")
-            .add_filter("Text", &["txt"])
+            .set_title(self.t.save_text_title)
+            .add_filter(self.t.text, &["txt"])
             .set_file_name(format!("{stem}.txt"));
         if let Some(dir) = v.path.parent() {
             dialog = dialog.set_directory(dir);
@@ -548,7 +574,7 @@ impl App {
         let Some(target) = dialog.save_file() else { return };
         self.notice = Some(match export::save_text(&v.doc, &target) {
             Ok(()) => Notice::Saved {
-                text: format!("Saved {}", file_name(&target)),
+                text: fill(self.t.saved_file, &[("name", &file_name(&target))]),
                 path: target,
             },
             Err(e) => Notice::Failed(e),
@@ -559,7 +585,7 @@ impl App {
         let Screen::Viewer(v) = &self.screen else { return };
         self.notice = Some(match crate::clipboard::copy_text(&v.doc.text()) {
             Ok(()) => Notice::Copied,
-            Err(e) => Notice::Failed(format!("The text could not be copied: {e}")),
+            Err(e) => Notice::Failed(fill(self.t.copy_failed, &[("error", &self.t.error(&e))])),
         });
     }
 
@@ -569,7 +595,7 @@ impl App {
         let out_dir = if self.settings.batch_to_folder {
             let chosen = PathBuf::from(&self.settings.batch_folder);
             if self.settings.batch_folder.is_empty() || !chosen.is_dir() {
-                match rfd::FileDialog::new().set_title("Choose where the PDFs go").pick_folder() {
+                match rfd::FileDialog::new().set_title(self.t.pdf_folder_title).pick_folder() {
                     Some(d) => {
                         self.settings.batch_folder = d.display().to_string();
                         self.save();
@@ -653,7 +679,7 @@ impl App {
                     self.settings.picture_dpi = 300;
                 } else {
                     self.notice = Some(Notice::Saved {
-                        text: "Saved Spring newsletter.pdf".into(),
+                        text: fill(self.t.saved_file, &[("name", "Spring newsletter.pdf")]),
                         path: PathBuf::new(),
                     });
                 }
@@ -670,7 +696,7 @@ impl App {
                         _ if running && i == 7 => FileState::Working,
                         _ if running && i > 7 => FileState::Waiting,
                         Some(n) => FileState::Done { pages: n },
-                        None => FileState::Failed(OpenError::Damaged.to_string()),
+                        None => FileState::Failed(OpenError::Damaged.tag()),
                     };
                 }
                 b.finished = !running;
@@ -781,7 +807,7 @@ impl App {
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
-                "Drop a .pub file to open it, or a folder to convert it",
+                self.t.drop_overlay,
                 egui::FontId::new(theme::TITLE_SIZE, theme::semibold()),
                 p.accent_text,
             );
@@ -823,7 +849,7 @@ impl App {
                             ui.add_space(12.0);
                             theme::card(p).show(ui, |ui| {
                                 ui.set_width(width - 32.0);
-                                theme::section_label(ui, "Recent files", p);
+                                theme::section_label(ui, self.t.recent_files, p);
                                 for r in &recent {
                                     let path = PathBuf::from(r);
                                     if recent_row(ui, &path, p).clicked() {
@@ -844,11 +870,12 @@ impl App {
             Folder,
         }
         let mut next = Next::None;
+        let t = self.t;
         match &self.screen {
             Screen::Opening { name, .. } => {
-                ui.label(RichText::new(format!("Opening {name}")).font(theme::title()).color(p.text));
+                ui.label(RichText::new(fill(t.opening, &[("name", name)])).font(theme::title()).color(p.text));
                 ui.add_space(8.0);
-                ui.label(RichText::new("Reading the pages and the pictures on them.").color(p.muted));
+                ui.label(RichText::new(t.reading_pages).color(p.muted));
                 ui.add_space(16.0);
                 let (rect, _) = ui.allocate_exact_size(vec2(320.0, 6.0), Sense::hover());
                 theme::progress_track(ui.painter(), rect, None, ui.input(|i| i.time), p);
@@ -858,45 +885,42 @@ impl App {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(20.0, 28.0), Sense::hover());
                     theme::paint_icon(ui.painter(), r.center(), Icon::Alert, p.error);
-                    ui.label(RichText::new(format!("{name} could not be opened")).font(theme::title()).color(p.text));
+                    ui.label(RichText::new(fill(t.cant_open, &[("name", name)])).font(theme::title()).color(p.text));
                 });
                 ui.add_space(8.0);
-                ui.add(egui::Label::new(RichText::new(error).color(p.muted)).wrap());
+                ui.add(egui::Label::new(RichText::new(t.error(error)).color(p.muted)).wrap());
                 ui.add_space(20.0);
                 ui.horizontal(|ui| {
-                    if ui.add(theme::primary_button(p, "Open another file", true, 200.0)).clicked() {
+                    if ui.add(theme::primary_button(p, t.open_another, true, 200.0)).clicked() {
                         next = Next::File;
                     }
                     ui.add_space(8.0);
-                    if ui.add(theme::secondary_button(p, "Convert a folder").min_size(vec2(0.0, theme::PRIMARY_HEIGHT))).clicked() {
+                    if ui.add(theme::secondary_button(p, t.convert_folder).min_size(vec2(0.0, theme::PRIMARY_HEIGHT))).clicked() {
                         next = Next::Folder;
                     }
                 });
             }
             _ => {
-                ui.label(RichText::new("Open a Publisher file").font(theme::title()).color(p.text));
+                ui.label(RichText::new(t.open_file).font(theme::title()).color(p.text));
                 ui.add_space(8.0);
                 ui.add(
                     egui::Label::new(
-                        RichText::new(
-                            "Drag a .pub file here to see its pages and save them as PDF or pictures. Drop a folder to turn every Publisher file in it into a PDF.",
-                        )
-                        .color(p.muted),
+                        RichText::new(t.home_hint).color(p.muted),
                     )
                     .wrap(),
                 );
                 ui.add_space(20.0);
                 ui.horizontal(|ui| {
-                    if ui.add(theme::primary_button(p, "Open a Publisher file", true, 220.0)).clicked() {
+                    if ui.add(theme::primary_button(p, t.open_file, true, 220.0)).clicked() {
                         next = Next::File;
                     }
                     ui.add_space(8.0);
-                    if ui.add(theme::secondary_button(p, "Convert a folder").min_size(vec2(0.0, theme::PRIMARY_HEIGHT))).clicked() {
+                    if ui.add(theme::secondary_button(p, t.convert_folder).min_size(vec2(0.0, theme::PRIMARY_HEIGHT))).clicked() {
                         next = Next::Folder;
                     }
                 });
                 ui.add_space(14.0);
-                ui.label(RichText::new("Reads files from Publisher 98 to 2021. Nothing is uploaded.").font(theme::small()).color(p.muted));
+                ui.label(RichText::new(t.home_note).font(theme::small()).color(p.muted));
             }
         }
         match next {
@@ -912,8 +936,9 @@ impl App {
         let p = theme::palette(ctx);
         let Screen::Viewer(v) = &self.screen else { return };
         let name = v.name.clone();
+        let t = self.t;
         let first = &v.doc.pages[0];
-        let detail = format!("{}  ·  {}", pages_text(v.doc.pages.len()), paper_name(first.width, first.height));
+        let detail = format!("{}  ·  {}", pages_text(v.doc.pages.len(), t), paper_name(first.width, first.height));
         let menu_open = v.text_menu;
         let mut action = None;
         let mut text_rect = Rect::NOTHING;
@@ -931,19 +956,19 @@ impl App {
             self.status_area(ui, p);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let busy = self.saving.is_some();
-                if ui.add_enabled(!busy, theme::primary_button(p, "Save as PDF", !busy, 150.0)).on_hover_text("Ctrl+S").clicked() {
+                if ui.add_enabled(!busy, theme::primary_button(p, t.save_as_pdf, !busy, 150.0)).on_hover_text("Ctrl+S").clicked() {
                     action = Some("pdf");
                 }
                 ui.add_space(4.0);
-                let text_resp = ui.add_enabled_ui(!busy, |ui| theme::icon_text_button(ui, Icon::Text, "Text", p)).inner;
+                let text_resp = ui.add_enabled_ui(!busy, |ui| theme::icon_text_button(ui, Icon::Text, t.text, p)).inner;
                 text_rect = text_resp.rect;
                 if text_resp.clicked() {
                     action = Some("text-menu");
                 }
-                if ui.add_enabled_ui(!busy, |ui| theme::icon_text_button(ui, Icon::Picture, "Pictures", p)).inner.clicked() {
+                if ui.add_enabled_ui(!busy, |ui| theme::icon_text_button(ui, Icon::Picture, t.pictures, p)).inner.clicked() {
                     action = Some("pictures");
                 }
-                if theme::icon_text_button(ui, Icon::Folder, "Open", p).on_hover_text("Ctrl+O").clicked() {
+                if theme::icon_text_button(ui, Icon::Folder, t.open, p).on_hover_text("Ctrl+O").clicked() {
                     action = Some("open");
                 }
             });
@@ -955,10 +980,10 @@ impl App {
                 .show(ctx, |ui| {
                     theme::card(p).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
                         ui.set_width(198.0);
-                        if menu_row(ui, Icon::Copy, "Copy all text", p).clicked() {
+                        if menu_row(ui, Icon::Copy, t.copy_all_text, p).clicked() {
                             action = Some("copy");
                         }
-                        if menu_row(ui, Icon::Text, "Save as a .txt file", p).clicked() {
+                        if menu_row(ui, Icon::Text, t.save_txt, p).clicked() {
                             action = Some("txt");
                         }
                     });
@@ -999,12 +1024,13 @@ impl App {
     /// Saving progress or the result of the last save, in the top bar where
     /// the user just clicked.
     fn status_area(&mut self, ui: &mut egui::Ui, p: theme::Palette) {
+        let t = self.t;
         if let Some(s) = &self.saving {
             let done = s.done.load(Ordering::Relaxed);
             let label = if s.total > 1 && done > 0 {
-                format!("Saving {} of {}", done.min(s.total), s.total)
+                fill(t.saving_n, &[("a", &done.min(s.total).to_string()), ("b", &s.total.to_string())])
             } else {
-                "Saving".to_owned()
+                t.saving.to_owned()
             };
             theme::status_pill(ui, Status::Working, &label, p);
             let (rect, _) = ui.allocate_exact_size(vec2(120.0, 6.0), Sense::hover());
@@ -1017,23 +1043,24 @@ impl App {
         match &self.notice {
             Some(Notice::Saved { text, path }) => {
                 theme::status_pill(ui, Status::Done, text, p);
-                if theme::link(ui, "Show in folder", p).clicked() {
+                if theme::link(ui, t.show_in_folder, p).clicked() {
                     show_in_folder(path);
                 }
-                if theme::icon_button(ui, Icon::Close, p).on_hover_text("Dismiss").clicked() {
+                if theme::icon_button(ui, Icon::Close, p).on_hover_text(t.dismiss).clicked() {
                     dismiss = true;
                 }
             }
             Some(Notice::Copied) => {
-                theme::status_pill(ui, Status::Done, "All the text is on the clipboard", p);
+                theme::status_pill(ui, Status::Done, t.text_copied, p);
             }
             Some(Notice::Failed(e)) => {
-                theme::status_pill(ui, Status::Failed, "Not saved", p);
+                let e = &t.error(e);
+                theme::status_pill(ui, Status::Failed, t.not_saved, p);
                 let g = theme::truncated(ui.painter(), e, theme::small(), p.error, 260.0);
                 let (r, resp) = ui.allocate_exact_size(g.size(), Sense::hover());
                 ui.painter().galley(r.min, g, p.error);
                 resp.on_hover_text(e);
-                if theme::icon_button(ui, Icon::Close, p).on_hover_text("Dismiss").clicked() {
+                if theme::icon_button(ui, Icon::Close, p).on_hover_text(t.dismiss).clicked() {
                     dismiss = true;
                 }
             }
@@ -1108,21 +1135,22 @@ impl App {
 
     fn view_tools(&mut self, ui: &mut egui::Ui, p: theme::Palette) {
         let ppp = ui.ctx().pixels_per_point();
+        let t = self.t;
         let Screen::Viewer(v) = &mut self.screen else { return };
         let n = v.doc.pages.len();
         let mut fit_width = None;
         ui.horizontal_centered(|ui| {
             ui.add_enabled_ui(v.page > 0, |ui| {
-                if theme::icon_button(ui, Icon::ChevronLeft, p).on_hover_text("Previous page (Left arrow)").clicked() {
+                if theme::icon_button(ui, Icon::ChevronLeft, p).on_hover_text(t.prev_page_tip).clicked() {
                     v.page -= 1;
                     v.scroll_thumb = true;
                 }
             });
-            let label = ui.painter().layout_no_wrap(format!("Page {} of {}", v.page + 1, n), theme::body(), p.text);
+            let label = ui.painter().layout_no_wrap(fill(t.page_of, &[("a", &(v.page + 1).to_string()), ("b", &n.to_string())]), theme::body(), p.text);
             let (r, _) = ui.allocate_exact_size(vec2(label.size().x.max(84.0), 24.0), Sense::hover());
             ui.painter().galley(r.center() - label.size() / 2.0, label, p.text);
             ui.add_enabled_ui(v.page + 1 < n, |ui| {
-                if theme::icon_button(ui, Icon::ChevronRight, p).on_hover_text("Next page (Right arrow)").clicked() {
+                if theme::icon_button(ui, Icon::ChevronRight, p).on_hover_text(t.next_page_tip).clicked() {
                     v.page += 1;
                     v.scroll_thumb = true;
                 }
@@ -1135,39 +1163,38 @@ impl App {
             };
             ui.scope(|ui| {
                 ui.set_width(220.0);
-                if let Some(i) = theme::segmented(ui, egui::Id::new("fit"), &["Whole page", "Page width"], selected, p) {
+                if let Some(i) = theme::segmented(ui, egui::Id::new("fit"), &[t.whole_page, t.page_width], selected, p) {
                     v.zoom = if i == 0 { Zoom::FitPage } else { Zoom::FitWidth };
                     fit_width = Some(i == 1);
                 }
             });
             ui.add_space(8.0);
             let current = current_zoom(v, ppp);
-            if theme::icon_button(ui, Icon::Minus, p).on_hover_text("Zoom out (Ctrl+minus)").clicked() {
+            if theme::icon_button(ui, Icon::Minus, p).on_hover_text(t.zoom_out_tip).clicked() {
                 v.zoom = Zoom::Scale(zoom_step(current, false));
             }
             let g = ui.painter().layout_no_wrap(format!("{:.0}%", current * 100.0), theme::body(), p.text);
             let (r, _) = ui.allocate_exact_size(vec2(48.0, 24.0), Sense::hover());
             ui.painter().galley(r.center() - g.size() / 2.0, g, p.text);
-            if theme::icon_button(ui, Icon::Plus, p).on_hover_text("Zoom in (Ctrl+plus)").clicked() {
+            if theme::icon_button(ui, Icon::Plus, p).on_hover_text(t.zoom_in_tip).clicked() {
                 v.zoom = Zoom::Scale(zoom_step(current, true));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let page = &v.doc.pages[v.page];
                 if page.notes.missing_pictures > 0 {
                     let n = page.notes.missing_pictures;
-                    let text = if n == 1 { "1 picture can't be shown".to_owned() } else { format!("{n} pictures can't be shown") };
-                    theme::status_pill(ui, Status::Warning, &text, p)
-                        .on_hover_text("These pictures are in a format this app cannot draw, so they are left out here and in the PDF.");
+                    let text = fill(t.pictures_missing, &[("n", &n.to_string())]);
+                    theme::status_pill(ui, Status::Warning, &text, p).on_hover_text(t.pictures_missing_tip);
                 }
                 let fonts = v.doc.substituted_fonts();
                 if !fonts.is_empty() {
-                    let note = if fonts.len() == 1 { "1 font replaced".to_owned() } else { format!("{} fonts replaced", fonts.len()) };
+                    let note = fill(t.fonts_replaced, &[("n", &fonts.len().to_string())]);
                     theme::pill(ui, &note, p.muted, p.track)
-                        .on_hover_text(format!("Not installed on this PC, so a similar font is used: {}", fonts.join(", ")));
+                        .on_hover_text(fill(t.fonts_replaced_tip, &[("fonts", &fonts.join(", "))]));
                 }
                 ui.add(
                     egui::Label::new(
-                        RichText::new("Pages are redrawn from the file. WordArt and some effects can look different from Publisher.")
+                        RichText::new(t.redraw_note)
                             .font(theme::small())
                             .color(p.muted),
                     )
@@ -1226,6 +1253,7 @@ impl App {
     }
 
     fn pictures_dialog(&mut self, ctx: &egui::Context, p: theme::Palette) {
+        let t = self.t;
         let Some(dialog) = &mut self.pictures else { return };
         let Screen::Viewer(v) = &self.screen else { return };
         let n = v.doc.pages.len();
@@ -1236,15 +1264,15 @@ impl App {
             .frame(theme::card(p).inner_margin(egui::Margin::same(20)))
             .show(ctx, |ui| {
                 ui.set_width(400.0);
-                ui.label(RichText::new("Save pages as pictures").font(theme::title()).color(p.text));
+                ui.label(RichText::new(t.save_pictures_title).font(theme::title()).color(p.text));
                 ui.add_space(16.0);
-                theme::section_label(ui, "Format", p);
+                theme::section_label(ui, t.format_label, p);
                 let fmt = usize::from(self.settings.picture_format == "jpg");
                 if let Some(i) = theme::segmented(ui, egui::Id::new("format"), &["PNG", "JPG"], fmt, p) {
                     self.settings.picture_format = if i == 1 { "jpg".into() } else { "png".into() };
                 }
                 ui.add_space(12.0);
-                theme::section_label(ui, "Resolution", p);
+                theme::section_label(ui, t.resolution, p);
                 ui.horizontal(|ui| {
                     ui.add_sized(
                         vec2(96.0, theme::CONTROL_HEIGHT),
@@ -1260,7 +1288,7 @@ impl App {
                 let (w, h) = export::pixel_size(page, self.settings.picture_dpi as f32);
                 ui.add(
                     egui::Label::new(
-                        RichText::new(format!("Each page is {w} × {h} pixels. 300 dpi suits printing; 150 suits the screen and email."))
+                        RichText::new(fill(t.pixel_hint, &[("w", &w.to_string()), ("h", &h.to_string())]))
                             .font(theme::small())
                             .color(p.muted),
                     )
@@ -1268,20 +1296,20 @@ impl App {
                 );
                 ui.add_space(12.0);
                 if n > 1 {
-                    theme::section_label(ui, "Pages", p);
-                    let all = format!("All {n} pages");
-                    let this = format!("Page {} only", v.page + 1);
+                    theme::section_label(ui, t.pages, p);
+                    let all = fill(t.all_pages, &[("n", &n.to_string())]);
+                    let this = fill(t.page_only, &[("n", &(v.page + 1).to_string())]);
                     if let Some(i) = theme::segmented(ui, egui::Id::new("which"), &[all.as_str(), this.as_str()], usize::from(!dialog.all_pages), p) {
                         dialog.all_pages = i == 0;
                     }
                     ui.add_space(16.0);
                 }
                 ui.horizontal(|ui| {
-                    if ui.add(theme::primary_button(p, "Choose folder and save", true, 230.0)).clicked() {
+                    if ui.add(theme::primary_button(p, t.choose_folder_save, true, 230.0)).clicked() {
                         save = Some(dialog.all_pages || n == 1);
                     }
                     ui.add_space(8.0);
-                    if ui.add(theme::secondary_button(p, "Cancel").min_size(vec2(0.0, theme::PRIMARY_HEIGHT))).clicked() {
+                    if ui.add(theme::secondary_button(p, t.cancel).min_size(vec2(0.0, theme::PRIMARY_HEIGHT))).clicked() {
                         close = true;
                     }
                 });
@@ -1332,8 +1360,9 @@ impl App {
     }
 
     fn batch_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, p: theme::Palette) {
+        let t = self.t;
         let Screen::Batch(b) = &self.screen else { return };
-        let title = b.root.as_ref().map(|r| file_name(r)).unwrap_or_else(|| "Files to convert".into());
+        let title = b.root.as_ref().map(|r| file_name(r)).unwrap_or_else(|| t.files_to_convert.into());
         let n = b.files.len();
         let running = b.running.is_some();
         let pending = b.count(|s| !matches!(s, FileState::Done { .. }));
@@ -1349,30 +1378,30 @@ impl App {
                 let g = theme::truncated(ui.painter(), &title, egui::FontId::new(15.0, theme::semibold()), p.text, 360.0);
                 let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
                 ui.painter().galley(r.min, g, p.text);
-                let detail = if n == 1 { "1 Publisher file".to_owned() } else { format!("{n} Publisher files, including subfolders") };
+                let detail = fill(t.batch_detail, &[("n", &n.to_string())]);
                 ui.label(RichText::new(detail).font(theme::small()).color(p.muted));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if running {
-                    if ui.add(theme::secondary_button(p, "Stop").min_size(vec2(96.0, theme::PRIMARY_HEIGHT))).clicked() {
+                    if ui.add(theme::secondary_button(p, t.stop).min_size(vec2(96.0, theme::PRIMARY_HEIGHT))).clicked() {
                         action = Some("stop");
                     }
                 } else if finished && has_output {
-                    if ui.add(theme::primary_button(p, "Open the folder", true, 200.0)).clicked() {
+                    if ui.add(theme::primary_button(p, t.open_the_folder, true, 200.0)).clicked() {
                         action = Some("open-out");
                     }
                 } else if pending > 0 {
-                    let label = if pending == 1 { "Convert 1 file to PDF".to_owned() } else { format!("Convert {pending} files to PDF") };
+                    let label = if pending == 1 { t.convert_one_file.to_owned() } else { fill(t.convert_n_files, &[("n", &pending.to_string())]) };
                     if ui.add(theme::primary_button(p, label, true, 230.0)).clicked() {
                         action = Some("start");
                     }
                 }
                 ui.add_space(4.0);
                 ui.add_enabled_ui(!running, |ui| {
-                    if theme::icon_text_button(ui, Icon::Page, "Open a file", p).clicked() {
+                    if theme::icon_text_button(ui, Icon::Page, t.open_a_file, p).clicked() {
                         action = Some("file");
                     }
-                    if theme::icon_text_button(ui, Icon::Folder, "Another folder", p).clicked() {
+                    if theme::icon_text_button(ui, Icon::Folder, t.another_folder, p).clicked() {
                         action = Some("folder");
                     }
                 });
@@ -1399,32 +1428,34 @@ impl App {
     }
 
     fn batch_list(&mut self, ui: &mut egui::Ui, p: theme::Palette) {
+        let t = self.t;
         let Screen::Batch(b) = &self.screen else { return };
-        theme::section_label(ui, "Files", p);
+        theme::section_label(ui, t.files, p);
         if b.files.is_empty() {
             ui.add_space(24.0);
-            ui.label(RichText::new("There are no Publisher (.pub) files in this folder or the folders inside it.").color(p.muted));
+            ui.label(RichText::new(t.no_pub_files).color(p.muted));
             return;
         }
         egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
             for f in &b.files {
                 let (status, text) = match &f.state {
-                    FileState::Waiting => (Status::Waiting, "Waiting".to_owned()),
-                    FileState::Working => (Status::Working, "Converting".to_owned()),
-                    FileState::Done { pages } => (Status::Done, format!("Done  ·  {}", pages_text(*pages))),
-                    FileState::Failed(_) => (Status::Failed, "Failed".to_owned()),
-                    FileState::Skipped => (Status::Waiting, "Next batch".to_owned()),
+                    FileState::Waiting => (Status::Waiting, t.waiting.to_owned()),
+                    FileState::Working => (Status::Working, t.converting.to_owned()),
+                    FileState::Done { pages } => (Status::Done, format!("{}  ·  {}", t.done, pages_text(*pages, t))),
+                    FileState::Failed(_) => (Status::Failed, t.failed.to_owned()),
+                    FileState::Skipped => (Status::Waiting, t.next_batch.to_owned()),
                 };
                 let reason = match &f.state {
-                    FileState::Failed(r) => Some(r.as_str()),
+                    FileState::Failed(r) => Some(t.error(r)),
                     _ => None,
                 };
-                theme::file_row(ui, &f.shown, reason, status, &text, p);
+                theme::file_row(ui, &f.shown, reason.as_deref(), status, &text, p);
             }
         });
     }
 
     fn batch_side(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, p: theme::Palette) {
+        let t = self.t;
         let Screen::Batch(b) = &self.screen else { return };
         let running = b.running.is_some();
         let total = b.files.len();
@@ -1437,17 +1468,17 @@ impl App {
         // Where the PDFs go.
         theme::card(p).show(ui, |ui| {
             ui.set_width(SIDE_COLUMN - 32.0);
-            theme::section_label(ui, "Save the PDFs", p);
+            theme::section_label(ui, t.save_the_pdfs, p);
             ui.add_enabled_ui(!running, |ui| {
                 let sel = usize::from(self.settings.batch_to_folder);
-                if let Some(i) = theme::segmented(ui, egui::Id::new("where"), &["Beside each file", "In one folder"], sel, p) {
+                if let Some(i) = theme::segmented(ui, egui::Id::new("where"), &[t.beside_each, t.in_one_folder], sel, p) {
                     self.settings.batch_to_folder = i == 1;
                 }
             });
             ui.add_space(4.0);
             if self.settings.batch_to_folder {
                 let folder = if self.settings.batch_folder.is_empty() {
-                    "You choose the folder when you start.".to_owned()
+                    t.choose_when_start.to_owned()
                 } else {
                     self.settings.batch_folder.clone()
                 };
@@ -1455,13 +1486,13 @@ impl App {
                 let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
                 ui.painter().galley(r.min, g, p.muted);
                 ui.add_enabled_ui(!running, |ui| {
-                    if ui.add(theme::secondary_button(p, "Choose folder")).clicked() {
+                    if ui.add(theme::secondary_button(p, t.choose_folder)).clicked() {
                         choose_folder = true;
                     }
                 });
             } else {
                 ui.add(
-                    egui::Label::new(RichText::new("Each PDF gets the name of its .pub file and goes in the same folder.").font(theme::small()).color(p.muted))
+                    egui::Label::new(RichText::new(t.each_pdf_named).font(theme::small()).color(p.muted))
                         .wrap(),
                 );
             }
@@ -1470,30 +1501,25 @@ impl App {
         // Progress and results.
         theme::card(p).show(ui, |ui| {
             ui.set_width(SIDE_COLUMN - 32.0);
-            theme::section_label(ui, "Progress", p);
+            theme::section_label(ui, t.progress, p);
             let attempted = total - skipped;
             let fraction = if attempted == 0 { 0.0 } else { (done + failed) as f32 / attempted as f32 };
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::hover());
             theme::progress_track(ui.painter(), rect, Some(fraction), 0.0, p);
             ui.add_space(4.0);
             let line = if running || finished {
-                format!("{done} of {attempted} converted")
+                fill(t.converted_of, &[("a", &done.to_string()), ("b", &attempted.to_string())])
             } else {
-                "Not started yet".to_owned()
+                t.not_started.to_owned()
             };
             ui.label(RichText::new(line).color(p.text));
             if failed > 0 {
-                let text = if failed == 1 { "1 file could not be read".to_owned() } else { format!("{failed} files could not be read") };
+                let text = fill(t.unreadable_files, &[("n", &failed.to_string())]);
                 ui.label(RichText::new(text).font(theme::small()).color(p.error));
             }
             if finished && failed + skipped > 0 && !running {
                 ui.add_space(4.0);
-                let again = if failed + skipped == 1 {
-                    "Try the remaining file again".to_owned()
-                } else {
-                    format!("Try the remaining {} files again", failed + skipped)
-                };
-                if theme::link(ui, &again, p).clicked() {
+                if theme::link(ui, t.try_remaining, p).clicked() {
                     retry = true;
                 }
             }
@@ -1507,7 +1533,7 @@ impl App {
             self.unlock_card(ui, p, skipped);
         }
         if choose_folder {
-            if let Some(d) = rfd::FileDialog::new().set_title("Choose where the PDFs go").pick_folder() {
+            if let Some(d) = rfd::FileDialog::new().set_title(self.t.pdf_folder_title).pick_folder() {
                 self.settings.batch_folder = d.display().to_string();
             }
             self.save();
@@ -1518,29 +1544,30 @@ impl App {
     }
 
     fn unlock_card(&mut self, ui: &mut egui::Ui, p: theme::Palette, skipped: usize) {
+        let t = self.t;
         theme::card(p).show(ui, |ui| {
             ui.set_width(SIDE_COLUMN - 32.0);
-            theme::section_label(ui, "Free version", p);
-            let note = format!("Converts {} files per batch. Single files are always free.", license::FREE_BATCH);
+            theme::section_label(ui, t.free_version, p);
+            let note = fill(t.free_note, &[("n", &license::FREE_BATCH.to_string())]);
             ui.label(RichText::new(note).font(theme::small()).color(p.muted));
             if skipped > 0 {
-                ui.label(RichText::new(format!("{skipped} files are left for the next batch.")).font(theme::small()).color(p.warn));
+                ui.label(RichText::new(fill(t.left_for_next, &[("n", &skipped.to_string())])).font(theme::small()).color(p.warn));
             }
-            if theme::link(ui, "Buy the unlimited version", p).clicked() {
+            if theme::link(ui, t.buy_unlimited, p).clicked() {
                 let _ = std::process::Command::new("explorer").arg(license::BUY_URL).spawn();
             }
             ui.add_space(4.0);
-            ui.add(egui::TextEdit::singleline(&mut self.key_entry).hint_text("Paste your licence key").desired_width(f32::INFINITY));
+            ui.add(egui::TextEdit::singleline(&mut self.key_entry).hint_text(t.paste_key).desired_width(f32::INFINITY));
             if !self.key_entry.trim().is_empty() {
                 match license::verify(&self.key_entry) {
                     Some(email) => {
                         self.settings.license_key = self.key_entry.trim().to_owned();
                         self.licensed = true;
                         self.save();
-                        theme::status_pill(ui, Status::Done, &format!("Unlocked for {email}"), p);
+                        theme::status_pill(ui, Status::Done, &fill(t.unlocked_for, &[("email", &email)]), p);
                     }
                     None => {
-                        theme::status_pill(ui, Status::Failed, "That key is not valid", p);
+                        theme::status_pill(ui, Status::Failed, t.bad_key, p);
                     }
                 }
             }
@@ -1549,11 +1576,12 @@ impl App {
 
     fn footer(&mut self, ui: &mut egui::Ui) {
         let p = theme::palette(ui.ctx());
+        let t = self.t;
         ui.horizontal(|ui| {
             let mut auto_update = self.settings.auto_update;
-            let label = egui::RichText::new("Automatically update").font(theme::small()).color(p.muted);
+            let label = egui::RichText::new(t.auto_update).font(theme::small()).color(p.muted);
             if theme::checkbox(ui, &mut auto_update, label)
-                .on_hover_text("Checks for new versions about once a day and installs them in the background.")
+                .on_hover_text(t.auto_update_hint)
                 .changed()
             {
                 self.settings.auto_update = auto_update;
@@ -1567,6 +1595,19 @@ impl App {
                 );
                 ui.add_space(8.0);
                 self.feedback.link(ui);
+                let mut chosen = self.lang;
+                egui::ComboBox::from_id_salt("language")
+                    .selected_text(RichText::new(self.lang.name()).font(theme::small()))
+                    .show_ui(ui, |ui| {
+                        for lang in Lang::ALL {
+                            ui.selectable_value(&mut chosen, lang, lang.name());
+                        }
+                    })
+                    .response
+                    .on_hover_text(t.language);
+                if chosen != self.lang {
+                    self.set_language(chosen, ui.ctx());
+                }
             });
         });
     }
@@ -1661,7 +1702,8 @@ mod tests {
         assert_eq!(paper_name(841.89, 595.28), "A4");
         assert_eq!(paper_name(612.0, 792.0), "Letter");
         assert_eq!(paper_name(720.0, 540.0), "10.0 × 7.5 in");
-        assert_eq!(pages_text(1), "1 page");
-        assert_eq!(pages_text(3), "3 pages");
+        let t = Lang::En.strings();
+        assert_eq!(pages_text(1, t), "1 page");
+        assert_eq!(pages_text(3, t), "3 pages");
     }
 }

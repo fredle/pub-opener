@@ -33,6 +33,9 @@ pub struct Settings {
     /// Licence key, if one was entered (only used once a paid tier exists).
     #[serde(default)]
     pub license_key: String,
+    /// Display language; `None` follows Windows.
+    #[serde(default)]
+    pub language: Option<crate::i18n::Lang>,
 }
 
 fn default_picture_format() -> String {
@@ -71,6 +74,7 @@ impl Default for Settings {
             batch_folder: String::new(),
             fit_width: false,
             license_key: String::new(),
+            language: None,
         }
     }
 }
