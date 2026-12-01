@@ -44,7 +44,7 @@ fn window_icon() -> egui::IconData {
 
 pub fn run(args: Vec<String>) -> eframe::Result<()> {
     let viewport = egui::ViewportBuilder::default()
-        .with_title("PUB Opener - Publisher Files to PDF")
+        .with_title("PUB Opener - Open and Convert PUB Files")
         .with_inner_size([WIDTH, HEIGHT])
         .with_min_inner_size([MIN_WIDTH, MIN_HEIGHT])
         .with_drag_and_drop(true)
@@ -54,7 +54,7 @@ pub fn run(args: Vec<String>) -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "PUB Opener - Publisher Files to PDF",
+        "PUB Opener - Open and Convert PUB Files",
         options,
         Box::new(move |cc| Ok(Box::new(App::new(&args, &cc.egui_ctx)))),
     )

@@ -2,7 +2,7 @@
 
 ## Product name
 
-PUB Opener - Publisher Files to PDF
+PUB Opener - Open and Convert PUB Files
 
 ## Short description
 
@@ -52,10 +52,10 @@ PUB Opener is not made by or affiliated with Microsoft. Publisher is a trademark
 ## Search terms
 
 - pub to pdf
-- publisher file opener
+- pub file opener
 - open pub file
 - pub viewer
-- publisher to pdf
+- convert pub files
 - pub converter
 - pub to jpg
 
