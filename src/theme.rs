@@ -511,17 +511,23 @@ pub fn progress_track(painter: &egui::Painter, rect: Rect, fraction: Option<f32>
 /// index, if any.
 pub fn segmented(ui: &mut egui::Ui, id: egui::Id, labels: &[&str], selected: usize, p: Palette) -> Option<usize> {
     let width = ui.available_width();
-    let n = labels.len().max(1) as f32;
-    // A long label wraps onto a second line and the track grows to fit it,
-    // rather than cutting the label short.
-    let cell_text_w = ((width - 6.0) / n - 8.0).max(1.0);
+    // Segments are as wide as their labels (so a long label gets more room);
+    // a label still too long wraps onto more lines and the track grows to
+    // fit it, rather than cutting the label short.
+    let natural: Vec<f32> = labels
+        .iter()
+        .map(|l| ui.painter().layout_no_wrap(l.to_string(), FontId::new(13.5, semibold()), p.text).size().x + 16.0)
+        .collect();
+    let total: f32 = natural.iter().sum::<f32>().max(1.0);
+    let share = |i: usize| natural[i] / total;
     let galleys: Vec<_> = labels
         .iter()
         .enumerate()
         .map(|(i, label)| {
             let color = if i == selected { p.on_accent } else { p.text };
+            let cell_text_w = ((width - 6.0) * share(i) - 12.0).max(1.0);
             let mut job = egui::text::LayoutJob::simple(label.to_string(), FontId::new(13.5, semibold()), color, cell_text_w);
-            job.wrap.max_rows = 2;
+            job.wrap.max_rows = 3;
             job.halign = egui::Align::Center;
             ui.painter().layout_job(job)
         })
@@ -532,18 +538,29 @@ pub fn segmented(ui: &mut egui::Ui, id: egui::Id, labels: &[&str], selected: usi
     let enabled = ui.is_enabled();
     ui.painter().rect_filled(rect, CONTROL_RADIUS, p.track);
     let inner = rect.shrink(3.0);
-    let seg_w = inner.width() / n;
+    let mut lefts = Vec::with_capacity(labels.len() + 1);
+    let mut x = inner.left();
+    for i in 0..labels.len() {
+        lefts.push(x);
+        x += inner.width() * share(i);
+    }
+    lefts.push(inner.right());
     // A `selected` past the end shows no choice (e.g. a custom zoom).
     let any = selected < labels.len();
     let slide = ui.ctx().animate_value_with_time(id, selected.min(labels.len().saturating_sub(1)) as f32, 0.15);
     if any {
-        let knob = Rect::from_min_size(pos2(inner.left() + seg_w * slide, inner.top()), vec2(seg_w, inner.height()));
+        let lo = (slide.floor() as usize).min(labels.len() - 1);
+        let hi = (lo + 1).min(labels.len() - 1);
+        let t = slide - lo as f32;
+        let left = lefts[lo] + (lefts[hi] - lefts[lo]) * t;
+        let w = (lefts[lo + 1] - lefts[lo]) * (1.0 - t) + (lefts[hi + 1] - lefts[hi]) * t;
+        let knob = Rect::from_min_size(pos2(left, inner.top()), vec2(w, inner.height()));
         let knob_fill = if enabled { p.accent } else { p.muted };
         ui.painter().rect_filled(knob, CONTROL_RADIUS - 2, knob_fill);
     }
     let mut chosen = None;
     for i in 0..labels.len() {
-        let cell = Rect::from_min_size(pos2(inner.left() + seg_w * i as f32, inner.top()), vec2(seg_w, inner.height()));
+        let cell = Rect::from_min_max(pos2(lefts[i], inner.top()), pos2(lefts[i + 1], inner.bottom()));
         let response = ui.interact(cell, id.with(i), Sense::click());
         if response.clicked() && i != selected {
             chosen = Some(i);
@@ -554,7 +571,10 @@ pub fn segmented(ui: &mut egui::Ui, id: egui::Id, labels: &[&str], selected: usi
         }
         let fg = if on { p.on_accent } else { p.text };
         let galley = galleys[i].clone();
-        ui.painter().galley(cell.center() - galley.size() / 2.0, galley, fg);
+        // Centre the text's own bounds: with centred rows the galley's
+        // rect starts left of its origin.
+        let at = cell.center() - galley.rect.center().to_vec2();
+        ui.painter().galley(at, galley, fg);
         let _ = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     }
     chosen
