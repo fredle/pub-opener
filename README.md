@@ -1,4 +1,4 @@
-# PUB Opener - Publisher Files to PDF
+# PUB Opener - Open .pub Files & Convert to PDF
 
 Open Publisher (.pub) files without Publisher and save them as PDF or
 pictures.

@@ -2,7 +2,7 @@
 
 ## Product name
 
-PUB Opener - Publisher Files to PDF
+PUB Opener - Open .pub Files & Convert to PDF
 
 ## Short description
 

@@ -414,7 +414,7 @@ impl Strings {
 }
 
 static EN: Strings = Strings {
-    window_title: "PUB Opener - Publisher Files to PDF",
+    window_title: "PUB Opener - Open .pub Files & Convert to PDF",
     drop_overlay: "Drop a .pub file to open it, or a folder to convert it",
     recent_files: "Recent files",
     opening: "Opening {name}",
@@ -515,7 +515,7 @@ static EN: Strings = Strings {
 };
 
 static DE: Strings = Strings {
-    window_title: "PUB Opener - Publisher-Dateien als PDF",
+    window_title: "PUB Opener - .pub-Dateien öffnen und in PDF umwandeln",
     drop_overlay: "Eine .pub-Datei zum Öffnen oder einen Ordner zum Konvertieren ablegen",
     recent_files: "Zuletzt geöffnet",
     opening: "{name} wird geöffnet",
@@ -616,7 +616,7 @@ static DE: Strings = Strings {
 };
 
 static FR: Strings = Strings {
-    window_title: "PUB Opener - Fichiers Publisher en PDF",
+    window_title: "PUB Opener - Ouvrir les fichiers .pub et les convertir en PDF",
     drop_overlay: "Déposez un fichier .pub pour l'ouvrir, ou un dossier pour le convertir",
     recent_files: "Fichiers récents",
     opening: "Ouverture de {name}",
@@ -717,7 +717,7 @@ static FR: Strings = Strings {
 };
 
 static ES: Strings = Strings {
-    window_title: "PUB Opener - Archivos de Publisher a PDF",
+    window_title: "PUB Opener - Abrir archivos .pub y convertirlos a PDF",
     drop_overlay: "Suelte un archivo .pub para abrirlo o una carpeta para convertirla",
     recent_files: "Archivos recientes",
     opening: "Abriendo {name}",
@@ -818,7 +818,7 @@ static ES: Strings = Strings {
 };
 
 static IT: Strings = Strings {
-    window_title: "PUB Opener - File Publisher in PDF",
+    window_title: "PUB Opener - Apri file .pub e convertili in PDF",
     drop_overlay: "Rilascia un file .pub per aprirlo o una cartella per convertirla",
     recent_files: "File recenti",
     opening: "Apertura di {name}",
@@ -919,7 +919,7 @@ static IT: Strings = Strings {
 };
 
 static PT: Strings = Strings {
-    window_title: "PUB Opener - Arquivos do Publisher em PDF",
+    window_title: "PUB Opener - Abrir arquivos .pub e converter em PDF",
     drop_overlay: "Solte um arquivo .pub para abri-lo ou uma pasta para convertê-la",
     recent_files: "Arquivos recentes",
     opening: "Abrindo {name}",
@@ -1020,7 +1020,7 @@ static PT: Strings = Strings {
 };
 
 static NL: Strings = Strings {
-    window_title: "PUB Opener - Publisher-bestanden naar PDF",
+    window_title: "PUB Opener - .pub-bestanden openen en naar PDF omzetten",
     drop_overlay: "Zet een .pub-bestand neer om het te openen, of een map om te converteren",
     recent_files: "Recente bestanden",
     opening: "{name} wordt geopend",
@@ -1121,7 +1121,7 @@ static NL: Strings = Strings {
 };
 
 static PL: Strings = Strings {
-    window_title: "PUB Opener - pliki Publishera do PDF",
+    window_title: "PUB Opener - otwieraj pliki .pub i konwertuj do PDF",
     drop_overlay: "Upuść plik .pub, aby go otworzyć, lub folder, aby go przekonwertować",
     recent_files: "Ostatnie pliki",
     opening: "Otwieranie: {name}",
@@ -1222,7 +1222,7 @@ static PL: Strings = Strings {
 };
 
 static TR: Strings = Strings {
-    window_title: "PUB Opener - Publisher dosyalarını PDF'ye çevirin",
+    window_title: "PUB Opener - .pub dosyalarını açın ve PDF'ye dönüştürün",
     drop_overlay: "Açmak için bir .pub dosyasını, dönüştürmek için bir klasörü bırakın",
     recent_files: "Son dosyalar",
     opening: "{name} açılıyor",
@@ -1323,7 +1323,7 @@ static TR: Strings = Strings {
 };
 
 static RU: Strings = Strings {
-    window_title: "PUB Opener - файлы Publisher в PDF",
+    window_title: "PUB Opener - открытие файлов .pub и конвертация в PDF",
     drop_overlay: "Перетащите файл .pub, чтобы открыть его, или папку, чтобы преобразовать",
     recent_files: "Недавние файлы",
     opening: "Открывается {name}",
@@ -1424,7 +1424,7 @@ static RU: Strings = Strings {
 };
 
 static JA: Strings = Strings {
-    window_title: "PUB Opener - Publisher ファイルを PDF に",
+    window_title: "PUB Opener - .pub ファイルを開いて PDF に変換",
     drop_overlay: ".pub ファイルをドロップして開く、またはフォルダーをドロップして変換",
     recent_files: "最近使ったファイル",
     opening: "{name} を開いています",
@@ -1525,7 +1525,7 @@ static JA: Strings = Strings {
 };
 
 static KO: Strings = Strings {
-    window_title: "PUB Opener - Publisher 파일을 PDF로",
+    window_title: "PUB Opener - .pub 파일 열기 및 PDF로 변환",
     drop_overlay: ".pub 파일을 놓아 열거나 폴더를 놓아 변환하세요",
     recent_files: "최근 파일",
     opening: "{name} 여는 중",
@@ -1626,7 +1626,7 @@ static KO: Strings = Strings {
 };
 
 static ZH_HANS: Strings = Strings {
-    window_title: "PUB Opener - 将 Publisher 文件转为 PDF",
+    window_title: "PUB Opener - 打开 .pub 文件并转为 PDF",
     drop_overlay: "拖放 .pub 文件即可打开，拖放文件夹即可转换",
     recent_files: "最近的文件",
     opening: "正在打开 {name}",
@@ -1727,7 +1727,7 @@ static ZH_HANS: Strings = Strings {
 };
 
 static ZH_HANT: Strings = Strings {
-    window_title: "PUB Opener - 將 Publisher 檔案轉為 PDF",
+    window_title: "PUB Opener - 開啟 .pub 檔案並轉為 PDF",
     drop_overlay: "拖放 .pub 檔案即可開啟，拖放資料夾即可轉換",
     recent_files: "最近的檔案",
     opening: "正在開啟 {name}",

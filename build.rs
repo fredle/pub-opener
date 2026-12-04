@@ -2,8 +2,8 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/app.ico");
-        res.set("FileDescription", "PUB Opener - Publisher Files to PDF");
-        res.set("ProductName", "PUB Opener - Publisher Files to PDF");
+        res.set("FileDescription", "PUB Opener - Open .pub Files & Convert to PDF");
+        res.set("ProductName", "PUB Opener - Open .pub Files & Convert to PDF");
         res.set("OriginalFilename", "pub_opener.exe");
         if let Err(e) = res.compile() {
             // An icon is cosmetic - never fail the build over it.
