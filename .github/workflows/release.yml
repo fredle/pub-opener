@@ -95,7 +95,7 @@ jobs:
             '--mainExe', 'pub_opener.exe',
             '--packTitle', 'PUB Opener',
             '--packAuthors', 'FBL Consulting Ltd',
-            '--icon', 'assetspp.ico',
+            '--icon', 'assets\app.ico',
             '--signTemplate', $signTemplate
           )
           vpk pack @packArgs
