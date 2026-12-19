@@ -1,6 +1,6 @@
 [package]
 name = "pub_opener"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Open Publisher (.pub) files without Publisher and save them as PDF or pictures."
 repository = "https://github.com/fredle/pub-opener"
